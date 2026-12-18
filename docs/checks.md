@@ -32,7 +32,7 @@ and units'.
 | `compile-commands` | the build exports `compile_commands.json` for clang tooling. Warns otherwise |
 | `top-level-guard` | tests and developer-only settings are built only when the project is the top level, so it works as a subproject. Warns otherwise |
 | `hardening` | binary hardening (exploit mitigations the build inserts) is enabled. Warns listing what is missing |
-| `code-formatting` | CI enforces each language's formatting in each unit: a formatter that fails on unformatted code, or one whose rewrite fails the job (`git diff --exit-code`) or is committed. Warns when the formatting is defined but not enforced |
+| `code-formatting` | CI enforces each language's formatting in each unit: a formatter that fails on unformatted code, or one whose rewrite fails the job (`git diff --exit-code`) or is committed and pushed to the change. A commit step whose push cannot work on a pull request counts by failing the job, and the result says the fixes do not land; a commit never pushed, or put in a separate pull request, counts for nothing (`policy/fix_commits.toml`). Warns when the formatting is defined but not enforced |
 | `function-limits` | function length is limited: lizard with a length limit (`-L`, `--length`, `-T length=`, `-T nloc=`), or the ecosystem's own rule. A rule the settings turn off (RuboCop's `Metrics/MethodLength: Enabled: false`) fails |
 | `static-analysis` | CI runs a static analyzer on each language in each unit (every one a language requires), with its checks defined where it has no useful defaults. Warns when one is configured but not run, or runs short |
 | `type-checking` | CI runs a static type checker on each dynamically typed language in each unit; strict mode is a bonus. Warns when one is configured but not run |
@@ -41,7 +41,7 @@ and units'.
 | `ci-current` | every CI configuration is in use. Fails when one is certainly defunct (Travis CI with travis-ci.org badges only, or a retired build environment), and on a file or README badge of a service that shut down (`policy/retired_ci.toml`: LGTM.com, travis-ci.org); a `.travis.yml` nothing settles is unknown; warns when one last changed more than two years before another provider's. Skipped without CI and such a file or badge |
 | `ci-lint` | CI (or a pre-commit hook) lints each CI provider's configuration: actionlint or zizmor for GitHub Actions, `glab ci lint`, `gitlab-ci-local --preview` or the CI lint API for GitLab, `circleci config validate`. Fails otherwise; unknown when an unread command may run one |
 | `copy-paste-detection` | CI runs a duplicate code detector on each language in each unit: PMD CPD, jscpd, Duplo, Simian or CCFinderX where it reads the language. Fails otherwise; jscpd with no `threshold` exits 0 whatever it finds, so it does not count |
-| `security-scanning` | CI scans each language's code in each unit for security problems: a multi-language scanner where it reads the language, or its own security lints. A SARIF upload checked on pull requests warns |
+| `security-scanning` | CI scans each language's code in each unit for security problems: a multi-language scanner where it reads the language (CodeQL: the `languages` it is given), or its own security lints. A SARIF upload checked on pull requests warns |
 | `secret-scanning` | CI or a pre-commit hook runs a secret scanner (gitleaks, TruffleHog, detect-secrets, ggshield, Nosey Parker). Fails otherwise; unknown when an unread command may run one. GitHub's own secret scanning is a setting a checkout cannot show |
 | `dependency-management` | dependencies come from a package manager and are locked where the ecosystem expects it, in each unit. Warns when they are not locked or third-party code is committed (`third_party/`, `vendor/`, submodules) |
 | `dependency-audit` | CI checks each language's dependencies in each unit against known vulnerabilities: the language's auditor, or osv-scanner, `trivy fs`, `snyk test`, GitLab Dependency Scanning or dependency-review where they read its lock file. Warns otherwise |
@@ -66,8 +66,8 @@ and units'.
 
 CI configuration is parsed: GitHub Actions (with matrices), GitLab CI (local includes, `extends:`, `!reference`), Travis
 CI, CircleCI (with the orbs in `policy/circleci_orbs.toml`), Azure Pipelines, AppVeyor, Google Cloud Build, sourcehut
-builds and Read the Docs. Jenkins, Buildkite, Drone, Cirrus CI, Bitbucket Pipelines and Woodpecker are scanned
-heuristically.
+builds and Read the Docs. Jenkins, Buildkite, decent_ci, Drone, Cirrus CI, Bitbucket Pipelines and Woodpecker are
+scanned heuristically.
 
 A job is judged by what it runs: its commands, the commands those run in turn (scripts, make targets, package scripts,
 tox environments, launchers such as `npx` and `uv run`), its image, environment and actions. A step whose `if:` is false

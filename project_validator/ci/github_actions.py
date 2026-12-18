@@ -28,6 +28,7 @@ from project_validator.facts import (
 from project_validator.facts.exit_status import ERREXIT, STRICT, Shell, shell_of
 from project_validator.facts.expansion import (
     ELSEWHERE,
+    OUTSIDE,
     Action,
     advised,
     known_action,
@@ -439,14 +440,28 @@ class _Combination:
         yield from replace(context, working_directory=self.optional(directory)).job_facts(job, known)
 
     def job_facts(self, job: Mapping[str, object], known: Known) -> Iterator[Fact]:
-        container = job.get("container")
         steps = job.get("steps")
         steps = steps if isinstance(steps, list) else []
-        yield CiJob(
+        yield self._job(job, steps, known)
+        rechecked = _rechecked(steps)
+        moved, others = _checked_out_to(steps), _others(steps, self.load)
+        for number, step in enumerate(steps):
+            if isinstance(step, Mapping):
+                # Earlier $GITHUB_ENV writes are in its environment and expressions.
+                here = replace(self, known=known, rechecked=rechecked, moved=moved)
+                found = here.step_facts(
+                    Origin(path=self.origin.path, at=(*self.origin.at, "steps", number)), step, known
+                )
+                yield from (_placed(fact, moved, others[number]) for fact in found)
+                known = _after(step, here, known)
+
+    def _job(self, job: Mapping[str, object], steps: list[object], known: Known) -> CiJob:
+        container = job.get("container")
+        return CiJob(
             origin=self.origin,
             id=self.identity,
             provider=GITHUB_ACTIONS.name,
-            name=_job_label(str(job.get("name", self.origin.at[-1])), self.combination, self.substitute)
+            name=_job_label(str(job.get("name", self.origin.at[1])), self.combination, self.substitute)
             + ("" if self.matrix_known else " (matrix computed by an expression)"),
             os=_virtual_machine(steps) or known.os,
             arch=runner_architecture(" ".join(re.findall(r"[\w.-]+", _runs_on(job, self.combination, self.inputs)))),
@@ -456,18 +471,8 @@ class _Combination:
             image=self.optional(container.get("image") if isinstance(container, Mapping) else container),
             services=self._services(job.get("services")),
             env=self.substituted(known.env),
+            builds=not _has_only_others(steps, self.load),
         )
-        rechecked = _rechecked(steps)
-        moved = _checked_out_to(steps)
-        for number, step in enumerate(steps):
-            if isinstance(step, Mapping):
-                # Earlier $GITHUB_ENV writes are in its environment and expressions.
-                here = replace(self, known=known, rechecked=rechecked, moved=moved)
-                found = here.step_facts(
-                    Origin(path=self.origin.path, at=(*self.origin.at, "steps", number)), step, known
-                )
-                yield from (_at_root(fact, moved) for fact in found) if moved else found
-                known = _after(step, here, known)
 
     def step_facts(
         self, origin: Origin, step: Mapping[str, object], known: Known, via: tuple[Origin, ...] = ()
@@ -713,14 +718,20 @@ def _branches_merged(push: object) -> bool:
     return bool(names) and all(_MERGED_BRANCH.match(str(name).strip()) for name in names)
 
 
+def _any_branch_pushed(document: Mapping[object, object]) -> bool:
+    """Whether a push to any branch runs the workflow, not only one to the default or release branches or of tags."""
+    triggers = document.get("on", document.get(True))
+    pushed = triggers.get("push") if isinstance(triggers, Mapping) else None
+    return "push" in _triggers(document) and not _branches_merged(pushed)
+
+
 def timing(document: Mapping[object, object]) -> str:
     """Why a workflow's steps run only after merge or by hand (`AFTER_MERGE`, `BY_HAND` with the events); "" when it
     runs before merge (a pull request, merge queue, push to any branch) or on another workflow (`workflow_run`)."""
-    triggers = document.get("on", document.get(True))
     names = _triggers(document)
     if not names or set(names) & _BEFORE_MERGE_EVENTS or "workflow_run" in names or "workflow_call" in names:
         return ""
-    if "push" in names and not _branches_merged(triggers.get("push") if isinstance(triggers, Mapping) else None):
+    if _any_branch_pushed(document):
         return ""
     if set(names) <= _BY_HAND_EVENTS:
         return f"{BY_HAND} (on: {', '.join(names)})"
@@ -861,18 +872,58 @@ def relabelled(project: Project, facts: Iterable[Fact]) -> Iterator[Fact]:
             yield fact
 
 
-def _checked_out_to(steps: list[object]) -> tuple[str, ...]:
-    """The folders a job checks its own repository out to (`actions/checkout` with `path:` and no other repository)."""
-    found = []
-    for step in steps:
-        if isinstance(step, Mapping) and str(step.get("uses", "")).startswith("actions/checkout@"):
+def _checkout_inputs(steps: list[object]) -> Iterator[tuple[int, str, str]]:
+    """Each `actions/checkout` step of a job: its number, the `repository:` it names ("" for the job's own) and its
+    `path:` as written."""
+    for number, step in enumerate(steps):
+        if isinstance(step, Mapping) and str(step.get("uses")).startswith("actions/checkout@"):
             given = step.get("with")
             inputs = given if isinstance(given, Mapping) else {}
-            repository = str(inputs.get("repository", "")).strip()
-            path = str(inputs.get("path", "")).strip().strip("/").removeprefix("./")
-            if path and "${{" not in path and repository in ("", "${{ github.repository }}"):
-                found.append(path)
-    return tuple(found)
+            yield number, str(inputs.get("repository", "")).strip(), str(inputs.get("path", ""))
+
+
+def _checkouts(steps: list[object]) -> Iterator[tuple[int, str, str]]:
+    """Each `actions/checkout` step of a job that says where it checks out to: its number, the `repository:` it names
+    and the folder ("" for the workspace root)."""
+    for number, repository, written in _checkout_inputs(steps):
+        path = written.strip().strip("/").removeprefix("./")
+        if "${{" not in path:
+            yield number, repository, path
+
+
+def _checked_out_to(steps: list[object]) -> tuple[str, ...]:
+    """The folders a job checks its own repository out to (`actions/checkout` with `path:` and no other repository)."""
+    own = ("", "${{ github.repository }}")
+    return tuple(path for _, repository, path in _checkouts(steps) if path and repository in own)
+
+
+def _another(load: Load | None) -> Callable[[str], bool]:
+    """Whether a checkout's `repository:` names, in full, a repository that is not the project's. One an expression
+    names may be the project's (a pull request's head)."""
+    own = str(load(REPOSITORY) if load is not None else None).lower()
+    return lambda repository: bool(repository) and "${{" not in repository and repository.lower() != own
+
+
+def _has_only_others(steps: list[object], load: Load | None) -> bool:
+    """Whether every `actions/checkout` of a job names another repository (#746): the job has none of the project's
+    sources, so it builds none of it. A job that checks nothing out may test what another job built."""
+    named = [repository for _, repository, _ in _checkout_inputs(steps)]
+    return bool(named) and all(map(_another(load), named))
+
+
+def _others(steps: list[object], load: Load | None) -> list[tuple[str, ...]]:
+    """For each step of a job, the folders that hold another repository when it runs ("" is the workspace root):
+    where the last `actions/checkout` before it put one (see `_another`)."""
+    another = _another(load)
+    placed = {number: (repository, path) for number, repository, path in _checkouts(steps)}
+    held: dict[str, bool] = {}
+    found = []
+    for number in range(len(steps)):
+        found.append(tuple(folder for folder, other in held.items() if other))
+        if number in placed:
+            repository, path = placed[number]
+            held[path] = another(repository)
+    return found
 
 
 def _rooted_action(uses: str, moved: tuple[str, ...]) -> str:
@@ -883,11 +934,25 @@ def _rooted_action(uses: str, moved: tuple[str, ...]) -> str:
     return uses
 
 
-def _at_root(fact: Fact, moved: tuple[str, ...]) -> Fact:
-    """A command of a job that checked the repository out to a folder, with that folder's paths as the repository's
-    (`source/ci/build.sh` is `ci/build.sh`)."""
+def _placed(fact: Fact, moved: tuple[str, ...], others: tuple[str, ...]) -> Fact:
+    """A fact of a step, a command where the job's checkouts put it: at the project's root where it runs in, or names,
+    a folder the project is checked out to (`moved`, see `_at_root`); outside the project where it runs in a folder
+    of `others` (upstream #742). A folder a variable names is left as written."""
     if not isinstance(fact, Command):
         return fact
+    rooted = _at_root(fact, moved) if moved else fact
+    here = fact.directory or "."
+    named = (rooted.argv, rooted.directory or ".") != (fact.argv, here)
+    taken = "" in others and not named and not here.startswith("$")
+    # The root's own `/` is the start of an absolute path alone, which is outside already.
+    if taken or any(f"{posixpath.normpath(here)}/".startswith(f"{folder}/") for folder in others):
+        return replace(fact, directory=posixpath.normpath(posixpath.join(OUTSIDE, here)))
+    return rooted
+
+
+def _at_root(fact: Command, moved: tuple[str, ...]) -> Command:
+    """A command of a job that checked the repository out to a folder, with that folder's paths as the repository's
+    (`source/ci/build.sh` is `ci/build.sh`)."""
 
     def rooted(word: str) -> str:
         for folder in moved:
@@ -902,7 +967,7 @@ def _at_root(fact: Fact, moved: tuple[str, ...]) -> Fact:
 
     def relative(word: str) -> str:
         """A relative path landing in the folder from elsewhere (`../source/ci/test.sh` from `build`)."""
-        if "/" not in word or word.startswith(("-", "$", "/")) or fact.directory is None:
+        if "/" not in word or word.startswith(("-", "$")) or fact.directory is None:
             return rooted(word)
         landed = posixpath.normpath(posixpath.join(fact.directory, word))
         moved_to = rooted(landed)
@@ -942,6 +1007,17 @@ def _local(uses: object) -> str | None:
     return None
 
 
+def _trigger_facts(path: str, document: Mapping[object, object]) -> Iterator[CiTriggers]:
+    """The events the workflow runs on, when it names any."""
+    if events := _triggers(document):
+        yield CiTriggers(
+            origin=Origin(path=path, at=("on",)),
+            provider=GITHUB_ACTIONS.name,
+            events=tuple(events),
+            any_branch=_any_branch_pushed(document),
+        )
+
+
 def workflow_facts(
     path: str,
     document: object,
@@ -960,9 +1036,10 @@ def workflow_facts(
         return
     if not caller and _only_called(document):
         return  # its jobs run where another workflow calls it
-    if not caller and (events := _triggers(document)):
-        yield CiTriggers(origin=Origin(path=path, at=("on",)), provider=GITHUB_ACTIONS.name, events=tuple(events))
-    advisory = inherited or ("" if caller else _cannot_gate(document))
+    if not caller:
+        yield from _trigger_facts(path, document)
+    # A called workflow has no reason of its own: it names `workflow_call`, which each of the reasons rules out.
+    advisory = inherited or _cannot_gate(document)
     for job_id, job in jobs.items():
         if not isinstance(job, Mapping):
             continue

@@ -22,7 +22,7 @@
       "kind": "SourceFile",
       "language": "YAML",
       "license": "",
-      "lines": 8,
+      "lines": 14,
       "origin": ".github/dependabot.yml",
       "role": "ci"
     },
@@ -82,7 +82,7 @@
       "kind": "SourceFile",
       "language": "TOML",
       "license": "",
-      "lines": 12,
+      "lines": 15,
       "origin": "Cargo.toml",
       "role": "product"
     },
@@ -269,6 +269,7 @@
         ".github/workflows/copy-paste-detection.yml",
         ".github/workflows/function-limits.yml",
         ".gitignore",
+        "Cargo.lock",
         "Cargo.toml",
         "LICENSE",
         "README.md",
@@ -317,6 +318,7 @@
       "provider": "GitHub Actions"
     },
     {
+      "any_branch": true,
       "events": [
         "push",
         "pull_request"
@@ -3677,6 +3679,7 @@
       "reference": "codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f"
     },
     {
+      "any_branch": true,
       "events": [
         "push",
         "pull_request"
@@ -3716,7 +3719,7 @@
       "condition": null,
       "env": {},
       "inputs": {
-        "languages": "python"
+        "languages": "rust"
       },
       "job": ".github/workflows/codeql.yml:analyze",
       "kind": "ActionStep",
@@ -4432,6 +4435,20 @@
       "updater": "Dependabot"
     },
     {
+      "cooldown": "yes",
+      "directories": [
+        "."
+      ],
+      "ecosystem": "cargo",
+      "enabled": true,
+      "kind": "Updates",
+      "off": [],
+      "on": [],
+      "only": null,
+      "origin": ".github/dependabot.yml:9:5 (updates[1])",
+      "updater": "Dependabot"
+    },
+    {
       "kind": "ConfigurationFile",
       "origin": ".gitignore",
       "reader": ".gitignore entries"
@@ -4442,6 +4459,16 @@
       "pattern": "/target",
       "syntax": "glob",
       "written": "/target"
+    },
+    {
+      "kind": "ConfigurationFile",
+      "origin": "Cargo.lock",
+      "reader": "Cargo lockfile"
+    },
+    {
+      "kind": "Locked",
+      "manager": "Cargo",
+      "origin": "Cargo.lock"
     },
     {
       "kind": "ConfigurationFile",
@@ -4470,6 +4497,15 @@
       "kind": "ConfigurationFile",
       "origin": "Cargo.toml",
       "reader": "Cargo dependencies"
+    },
+    {
+      "development": [],
+      "direct": [
+        "serde"
+      ],
+      "kind": "Declared",
+      "manager": "Cargo",
+      "origin": "Cargo.toml"
     },
     {
       "kind": "ConfigurationFile",
@@ -4744,6 +4780,7 @@
       "stops": [],
       "tool": "rustfmt",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -4774,6 +4811,7 @@
       "stops": [],
       "tool": "unsafe_code forbidden",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -4802,6 +4840,7 @@
       "stops": [],
       "tool": "clippy",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -4830,6 +4869,7 @@
       "stops": [],
       "tool": "cargo test",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -4860,6 +4900,7 @@
       "stops": [],
       "tool": "unsafe_code forbidden",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -4888,6 +4929,7 @@
       "stops": [],
       "tool": "cargo audit",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -4916,6 +4958,7 @@
       "stops": [],
       "tool": "cargo test",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -4946,6 +4989,7 @@
       "stops": [],
       "tool": "unsafe_code forbidden",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -4981,6 +5025,7 @@
       "stops": [],
       "tool": "cargo-llvm-cov",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -5009,6 +5054,7 @@
       "stops": [],
       "tool": "cargo test",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -5039,6 +5085,7 @@
       "stops": [],
       "tool": "unsafe_code forbidden",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -5068,6 +5115,7 @@
       "stops": [],
       "tool": "cargo-mutants",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -5096,6 +5144,7 @@
       "stops": [],
       "tool": "rustfmt",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -5126,6 +5175,7 @@
       "stops": [],
       "tool": "unsafe_code forbidden",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -5154,6 +5204,7 @@
       "stops": [],
       "tool": "clippy",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -5182,6 +5233,7 @@
       "stops": [],
       "tool": "cargo test",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -5212,6 +5264,7 @@
       "stops": [],
       "tool": "unsafe_code forbidden",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -5240,6 +5293,7 @@
       "stops": [],
       "tool": "cargo audit",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -5268,6 +5322,7 @@
       "stops": [],
       "tool": "cargo test",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -5298,6 +5353,7 @@
       "stops": [],
       "tool": "unsafe_code forbidden",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -5333,6 +5389,7 @@
       "stops": [],
       "tool": "cargo-llvm-cov",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -5361,6 +5418,7 @@
       "stops": [],
       "tool": "cargo test",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -5391,6 +5449,7 @@
       "stops": [],
       "tool": "unsafe_code forbidden",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -5420,6 +5479,7 @@
       "stops": [],
       "tool": "cargo-mutants",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -5448,6 +5508,7 @@
       "stops": [],
       "tool": "rustfmt",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -5478,6 +5539,7 @@
       "stops": [],
       "tool": "unsafe_code forbidden",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -5506,6 +5568,7 @@
       "stops": [],
       "tool": "clippy",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -5534,6 +5597,7 @@
       "stops": [],
       "tool": "cargo test",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -5564,6 +5628,7 @@
       "stops": [],
       "tool": "unsafe_code forbidden",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -5592,6 +5657,7 @@
       "stops": [],
       "tool": "cargo audit",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -5620,6 +5686,7 @@
       "stops": [],
       "tool": "cargo test",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -5650,6 +5717,7 @@
       "stops": [],
       "tool": "unsafe_code forbidden",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -5685,6 +5753,7 @@
       "stops": [],
       "tool": "cargo-llvm-cov",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -5713,6 +5782,7 @@
       "stops": [],
       "tool": "cargo test",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -5743,6 +5813,7 @@
       "stops": [],
       "tool": "unsafe_code forbidden",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -5772,6 +5843,7 @@
       "stops": [],
       "tool": "cargo-mutants",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -5800,6 +5872,7 @@
       "stops": [],
       "tool": "cargo-fuzz",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -5828,6 +5901,7 @@
       "stops": [],
       "tool": "rustfmt",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -5858,6 +5932,7 @@
       "stops": [],
       "tool": "unsafe_code forbidden",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -5886,6 +5961,7 @@
       "stops": [],
       "tool": "clippy",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -5914,6 +5990,7 @@
       "stops": [],
       "tool": "cargo test",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -5944,6 +6021,7 @@
       "stops": [],
       "tool": "unsafe_code forbidden",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -5972,6 +6050,7 @@
       "stops": [],
       "tool": "cargo audit",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -6000,6 +6079,7 @@
       "stops": [],
       "tool": "cargo test",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -6030,6 +6110,7 @@
       "stops": [],
       "tool": "unsafe_code forbidden",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -6065,6 +6146,7 @@
       "stops": [],
       "tool": "cargo-llvm-cov",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -6093,6 +6175,7 @@
       "stops": [],
       "tool": "cargo test",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -6123,6 +6206,7 @@
       "stops": [],
       "tool": "unsafe_code forbidden",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -6152,6 +6236,7 @@
       "stops": [],
       "tool": "cargo-mutants",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -6180,6 +6265,7 @@
       "stops": [],
       "tool": "cargo-fuzz",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -6208,6 +6294,7 @@
       "stops": [],
       "tool": "rustfmt",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -6238,6 +6325,7 @@
       "stops": [],
       "tool": "unsafe_code forbidden",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -6266,6 +6354,7 @@
       "stops": [],
       "tool": "clippy",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -6294,6 +6383,7 @@
       "stops": [],
       "tool": "cargo test",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -6324,6 +6414,7 @@
       "stops": [],
       "tool": "unsafe_code forbidden",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -6352,6 +6443,7 @@
       "stops": [],
       "tool": "cargo audit",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -6380,6 +6472,7 @@
       "stops": [],
       "tool": "cargo test",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -6410,6 +6503,7 @@
       "stops": [],
       "tool": "unsafe_code forbidden",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -6445,6 +6539,7 @@
       "stops": [],
       "tool": "cargo-llvm-cov",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -6473,6 +6568,7 @@
       "stops": [],
       "tool": "cargo test",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -6503,6 +6599,7 @@
       "stops": [],
       "tool": "unsafe_code forbidden",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -6532,6 +6629,7 @@
       "stops": [],
       "tool": "cargo-mutants",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -6560,6 +6658,7 @@
       "stops": [],
       "tool": "rustfmt",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -6590,6 +6689,7 @@
       "stops": [],
       "tool": "unsafe_code forbidden",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -6618,6 +6718,7 @@
       "stops": [],
       "tool": "clippy",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -6646,6 +6747,7 @@
       "stops": [],
       "tool": "cargo test",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -6676,6 +6778,7 @@
       "stops": [],
       "tool": "unsafe_code forbidden",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -6704,6 +6807,7 @@
       "stops": [],
       "tool": "cargo audit",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -6732,6 +6836,7 @@
       "stops": [],
       "tool": "cargo test",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -6762,6 +6867,7 @@
       "stops": [],
       "tool": "unsafe_code forbidden",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -6797,6 +6903,7 @@
       "stops": [],
       "tool": "cargo-llvm-cov",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -6825,6 +6932,7 @@
       "stops": [],
       "tool": "cargo test",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -6855,6 +6963,7 @@
       "stops": [],
       "tool": "unsafe_code forbidden",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -6884,6 +6993,7 @@
       "stops": [],
       "tool": "cargo-mutants",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -6912,6 +7022,7 @@
       "stops": [],
       "tool": "rustfmt",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -6942,6 +7053,7 @@
       "stops": [],
       "tool": "unsafe_code forbidden",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -6970,6 +7082,7 @@
       "stops": [],
       "tool": "clippy",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -6998,6 +7111,7 @@
       "stops": [],
       "tool": "cargo test",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -7028,6 +7142,7 @@
       "stops": [],
       "tool": "unsafe_code forbidden",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -7056,6 +7171,7 @@
       "stops": [],
       "tool": "cargo audit",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -7084,6 +7200,7 @@
       "stops": [],
       "tool": "cargo test",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -7114,6 +7231,7 @@
       "stops": [],
       "tool": "unsafe_code forbidden",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -7149,6 +7267,7 @@
       "stops": [],
       "tool": "cargo-llvm-cov",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -7177,6 +7296,7 @@
       "stops": [],
       "tool": "cargo test",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -7207,6 +7327,7 @@
       "stops": [],
       "tool": "unsafe_code forbidden",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -7236,6 +7357,7 @@
       "stops": [],
       "tool": "cargo-mutants",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -7264,6 +7386,7 @@
       "stops": [],
       "tool": "cargo-fuzz",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -7292,6 +7415,7 @@
       "stops": [],
       "tool": "rustfmt",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -7322,6 +7446,7 @@
       "stops": [],
       "tool": "unsafe_code forbidden",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -7350,6 +7475,7 @@
       "stops": [],
       "tool": "clippy",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -7378,6 +7504,7 @@
       "stops": [],
       "tool": "cargo test",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -7408,6 +7535,7 @@
       "stops": [],
       "tool": "unsafe_code forbidden",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -7436,6 +7564,7 @@
       "stops": [],
       "tool": "cargo audit",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -7464,6 +7593,7 @@
       "stops": [],
       "tool": "cargo test",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -7494,6 +7624,7 @@
       "stops": [],
       "tool": "unsafe_code forbidden",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -7529,6 +7660,7 @@
       "stops": [],
       "tool": "cargo-llvm-cov",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -7557,6 +7689,7 @@
       "stops": [],
       "tool": "cargo test",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -7587,6 +7720,7 @@
       "stops": [],
       "tool": "unsafe_code forbidden",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -7616,6 +7750,7 @@
       "stops": [],
       "tool": "cargo-mutants",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -7644,6 +7779,7 @@
       "stops": [],
       "tool": "cargo-fuzz",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -7672,6 +7808,7 @@
       "stops": [],
       "tool": "rustfmt",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -7702,6 +7839,7 @@
       "stops": [],
       "tool": "unsafe_code forbidden",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -7730,6 +7868,7 @@
       "stops": [],
       "tool": "clippy",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -7758,6 +7897,7 @@
       "stops": [],
       "tool": "cargo test",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -7788,6 +7928,7 @@
       "stops": [],
       "tool": "unsafe_code forbidden",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -7816,6 +7957,7 @@
       "stops": [],
       "tool": "cargo audit",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -7844,6 +7986,7 @@
       "stops": [],
       "tool": "cargo test",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -7874,6 +8017,7 @@
       "stops": [],
       "tool": "unsafe_code forbidden",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -7909,6 +8053,7 @@
       "stops": [],
       "tool": "cargo-llvm-cov",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -7937,6 +8082,7 @@
       "stops": [],
       "tool": "cargo test",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -7967,6 +8113,7 @@
       "stops": [],
       "tool": "unsafe_code forbidden",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -7996,6 +8143,7 @@
       "stops": [],
       "tool": "cargo-mutants",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -8024,6 +8172,7 @@
       "stops": [],
       "tool": "rustfmt",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -8054,6 +8203,7 @@
       "stops": [],
       "tool": "unsafe_code forbidden",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -8082,6 +8232,7 @@
       "stops": [],
       "tool": "clippy",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -8110,6 +8261,7 @@
       "stops": [],
       "tool": "cargo test",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -8140,6 +8292,7 @@
       "stops": [],
       "tool": "unsafe_code forbidden",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -8168,6 +8321,7 @@
       "stops": [],
       "tool": "cargo audit",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -8196,6 +8350,7 @@
       "stops": [],
       "tool": "cargo test",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -8226,6 +8381,7 @@
       "stops": [],
       "tool": "unsafe_code forbidden",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -8261,6 +8417,7 @@
       "stops": [],
       "tool": "cargo-llvm-cov",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -8289,6 +8446,7 @@
       "stops": [],
       "tool": "cargo test",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -8319,6 +8477,7 @@
       "stops": [],
       "tool": "unsafe_code forbidden",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -8348,6 +8507,7 @@
       "stops": [],
       "tool": "cargo-mutants",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -8376,6 +8536,7 @@
       "stops": [],
       "tool": "rustfmt",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -8406,6 +8567,7 @@
       "stops": [],
       "tool": "unsafe_code forbidden",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -8434,6 +8596,7 @@
       "stops": [],
       "tool": "clippy",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -8462,6 +8625,7 @@
       "stops": [],
       "tool": "cargo test",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -8492,6 +8656,7 @@
       "stops": [],
       "tool": "unsafe_code forbidden",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -8520,6 +8685,7 @@
       "stops": [],
       "tool": "cargo audit",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -8548,6 +8714,7 @@
       "stops": [],
       "tool": "cargo test",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -8578,6 +8745,7 @@
       "stops": [],
       "tool": "unsafe_code forbidden",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -8613,6 +8781,7 @@
       "stops": [],
       "tool": "cargo-llvm-cov",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -8641,6 +8810,7 @@
       "stops": [],
       "tool": "cargo test",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -8671,6 +8841,7 @@
       "stops": [],
       "tool": "unsafe_code forbidden",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -8700,6 +8871,7 @@
       "stops": [],
       "tool": "cargo-mutants",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -8728,6 +8900,7 @@
       "stops": [],
       "tool": "cargo-fuzz",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -8756,6 +8929,7 @@
       "stops": [],
       "tool": "rustfmt",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -8786,6 +8960,7 @@
       "stops": [],
       "tool": "unsafe_code forbidden",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -8814,6 +8989,7 @@
       "stops": [],
       "tool": "clippy",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -8842,6 +9018,7 @@
       "stops": [],
       "tool": "cargo test",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -8872,6 +9049,7 @@
       "stops": [],
       "tool": "unsafe_code forbidden",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -8900,6 +9078,7 @@
       "stops": [],
       "tool": "cargo audit",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -8928,6 +9107,7 @@
       "stops": [],
       "tool": "cargo test",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -8958,6 +9138,7 @@
       "stops": [],
       "tool": "unsafe_code forbidden",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -8993,6 +9174,7 @@
       "stops": [],
       "tool": "cargo-llvm-cov",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -9021,6 +9203,7 @@
       "stops": [],
       "tool": "cargo test",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -9051,6 +9234,7 @@
       "stops": [],
       "tool": "unsafe_code forbidden",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -9080,6 +9264,7 @@
       "stops": [],
       "tool": "cargo-mutants",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -9108,6 +9293,7 @@
       "stops": [],
       "tool": "cargo-fuzz",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -9136,6 +9322,7 @@
       "stops": [],
       "tool": "CodeQL",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -9200,6 +9387,7 @@
       "stops": [],
       "tool": "jscpd",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     },
@@ -9264,6 +9452,7 @@
       "stops": [],
       "tool": "jscpd",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": [
         ".github/workflows/copy-paste-detection.yml:6:9 (jobs.copy-paste-detection.steps[1].run)"
@@ -9297,6 +9486,7 @@
       "stops": [],
       "tool": "lizard",
       "ungated": "",
+      "unlanded": "",
       "unread": "",
       "via": []
     }

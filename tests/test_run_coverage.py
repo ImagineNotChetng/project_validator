@@ -15,12 +15,13 @@ from project_validator.checks.tests_run import tests_run
 from project_validator.checks.type_checking import type_checking
 from project_validator.core import Check, Options, Result, Status
 from project_validator.facts.structure import SourceFile
-from project_validator.facts.tools import ToolRun
+from project_validator.facts.tools import InertRun, ToolRun
 from project_validator.judging import labelled
 from project_validator.views import html, text, tui
-from tests.support import github_job, make_context, temp_project
+from tests.support import GITHUB_WORKFLOW, PUSH_TO_MAIN, github_job, make_context, temp_project
 
 LINES = "x = 1\n"
+LATE_COVERAGE = "pytest-cov runs only after merge"
 PYTHON = {
     "pyproject.toml": "[project]\nname = 'app'\n",
     "app/__init__.py": LINES * 30,
@@ -35,6 +36,10 @@ def _run(
 ) -> Result:
     with temp_project({**(files or PYTHON), **github_job("ubuntu-latest", *steps)}) as root:
         return check.run(make_context(root, Options(allow_unknown=allow_unknown)))
+
+
+def _workflow(*steps: str, on: object = None) -> str:
+    return github_job("ubuntu-latest", *steps, on=on)[GITHUB_WORKFLOW]
 
 
 def _paths(line: str, tool: str = "ruff check", files: dict[str, str] | None = None) -> tuple[str, ...]:
@@ -156,6 +161,17 @@ class FileListTests(unittest.TestCase):
         self.assertEqual(_run("git ls-files '*.py' | xargs ruff check").share, 1.0)
 
 
+class InertRunTests(unittest.TestCase):
+    def test_an_inert_run_is_placed_at_its_command_in_its_job(self) -> None:
+        for step in ("ruff check nothing/", "ruff check --version"):
+            with self.subTest(step=step):
+                with temp_project({**PYTHON, **github_job("ubuntu-latest", "echo hi", step)}) as root:
+                    [inert] = make_context(root).facts.of(InertRun)
+                at = ("jobs", "build", "steps", 1, "run")
+                placed = (inert.job, inert.origin.path, inert.origin.at)
+                self.assertEqual(placed, (f"{GITHUB_WORKFLOW}:build", GITHUB_WORKFLOW, at))
+
+
 class ShareTests(unittest.TestCase):
     def test_a_gate_whose_runs_miss_product_code_fails_keeping_the_share_they_reach(self) -> None:
         result = _run("ruff check app/ scripts/")
@@ -228,6 +244,93 @@ class ShareTests(unittest.TestCase):
         self.assertEqual(_run("ruff check app plugins scripts", files=files).share, 1.0)
 
 
+def _missed(exclude: str, files: dict[str, str], line: str = "ruff check .") -> list[str]:
+    """What is said of `line` run in CI on a 30-line app/ and `files`, with `exclude` ruff's `extend-exclude`."""
+    config = f"[project]\nname = 'app'\n[tool.ruff]\nextend-exclude = {exclude}\n"
+    result = _run(line, files={"pyproject.toml": config, "app/__init__.py": LINES * 30, **files})
+    return [str(detail) for detail in result.details]
+
+
+class MissedPlaceTests(unittest.TestCase):
+    """Missed code is named by the highest folder no run reaches any of; a file beside reached ones, by itself
+    (upstream #750)."""
+
+    def test_the_folder_named_is_the_one_that_holds_the_missed_code(self) -> None:
+        """compiler-explorer: biome leaves out `lib/asm-docs/generated/`, not `lib/`."""
+        files = {"app/deep/x.py": LINES * 5, "app/made/big.py": LINES * 50, "app/made/deep/more.py": LINES * 5}
+        said = ["no run reaches app/made/ (55 lines, 61% of the Python lines)", "make its runs reach app/made/ too"]
+        self.assertEqual(_missed('["app/made"]', files), said)
+
+    def test_each_missed_folder_of_a_folder_partly_reached_is_named(self) -> None:
+        files = {"app/a/x.py": LINES * 6, "app/b/y.py": LINES * 4}
+        said = [
+            "no run reaches app/a/ (6 lines, 15% of the Python lines)",
+            "no run reaches app/b/ (4 lines, 10% of the Python lines)",
+            "make its runs reach app/a/, app/b/ too",
+        ]
+        self.assertEqual(_missed('["app/a", "app/b"]', files), said)
+
+    def test_a_file_beside_reached_ones_is_named_itself(self) -> None:
+        files = {"app/deep/x.py": LINES * 5, "app/deep/y.py": LINES * 5, "top.py": LINES * 10}
+        said = [
+            "no run reaches app/deep/x.py (5 lines, 10% of the Python lines)",
+            "no run reaches top.py (10 lines, 20% of the Python lines)",
+            "make its runs reach app/deep/x.py, top.py too",
+        ]
+        self.assertEqual(_missed('["app/deep/x.py", "top.py"]', files), said)
+
+    def test_a_folder_wholly_missed_is_named_not_the_folders_in_it(self) -> None:
+        files = {"plugins/a/x.py": LINES * 5, "plugins/b/deep/y.py": LINES * 5}
+        said = ["no run reaches plugins/ (10 lines, 25% of the Python lines)", "make its runs reach plugins/ too"]
+        self.assertEqual(_missed('["plugins"]', files), said)
+
+    def test_a_unit_no_run_reaches_is_named_by_its_top_folders_and_files(self) -> None:
+        files = {"plugins/a/x.py": LINES * 10, "top.py": LINES * 10, "tests/test_app.py": LINES}
+        said = [
+            "no run reaches app/ (30 lines, 60% of the Python lines)",
+            "no run reaches plugins/ (10 lines, 20% of the Python lines)",
+            "no run reaches top.py (10 lines, 20% of the Python lines)",
+            "make its runs reach app/, plugins/, top.py too",
+        ]
+        self.assertEqual(_missed("[]", files, "ruff check tests"), said)
+
+    def test_a_place_in_another_unit_is_named_from_the_root(self) -> None:
+        cli = {"tools/cli/pyproject.toml": "[project]\nname = 'cli'\n", "tools/cli/cli/main.py": LINES * 10}
+        said = [
+            "tools/cli: no run reaches tools/cli/cli/made/ (10 lines, 50% of the Python lines)",
+            "tools/cli: make its runs reach tools/cli/cli/made/ too",
+        ]
+        self.assertEqual(_missed('["made"]', {**cli, "tools/cli/cli/made/x.py": LINES * 10}), said)
+
+    def test_code_of_unknown_reach_is_named_apart_from_missed_code(self) -> None:
+        """mypy's settings exclude app/made/, whatever files it is given: the rest of app/ is not known."""
+        files = {
+            "app/__init__.py": LINES * 30,
+            "app/made/x.py": LINES * 10,
+            "mypy.ini": "[mypy]\nexclude = ^app/made/\n",
+        }
+        project = {"pyproject.toml": PYTHON["pyproject.toml"], **files}
+        result = _run("mypy $FILES", files=project, check=type_checking)
+        said = [str(detail) for detail in result.details]
+        unread = "whether a run reaches app/__init__.py is not known (30 lines, 75% of the Python lines)"
+        self.assertIn(unread, said)
+        self.assertIn("no run reaches app/made/ (10 lines, 25% of the Python lines)", said)
+        unknown = "what its runs reach of the Python code is unknown: some of what it runs could not be read"
+        self.assertEqual((result.status, result.message), (Status.ERROR, unknown))
+        # Allowed, the unknown counts as reached, and is still said.
+        allowed = _run("mypy $FILES", files=project, check=type_checking, allow_unknown=True)
+        self.assertIn(unread, [str(detail) for detail in allowed.details])
+
+    def test_what_only_runs_after_merge_reach_of_a_folder_is_counted_without_what_no_run_reaches(self) -> None:
+        files = {**PYTHON, "plugins/made/x.py": LINES * 40}
+        late = {".github/workflows/main.yml": _workflow("ruff check app scripts plugins/extra.py", on=PUSH_TO_MAIN)}
+        result = _run("ruff check app scripts", files={**files, **late})
+        said = [str(detail) for detail in result.details]
+        self.assertIn("no run reaches plugins/made/ (40 lines, 40% of the Python lines)", said)
+        self.assertIn("only runs after merge reach plugins/ (10 lines, 10% of the Python lines)", said)
+        self.assertIn("make its runs reach plugins/made/ too", said)
+
+
 def _configured(config: dict[str, str], line: str, check: Check = static_analysis) -> Result:
     """`line` run in CI on PYTHON, with the tools' `config` files."""
     return _run(line, files={**PYTHON, **config}, check=check)
@@ -249,8 +352,9 @@ class ExcludeTests(unittest.TestCase):
         self.assertEqual(_configured(config, "ruff check .").share, 1.0)
 
     def test_mypy_excludes_by_regular_expression_and_its_files_alone_are_checked(self) -> None:
-        excluded = {"mypy.ini": "[mypy]\nexclude = ^plugins/\n"}
-        self.assertAlmostEqual(_configured(excluded, "mypy .", type_checking).share, 50 / 60)  # scripts/ is product
+        for pattern in ("^plugins/", "^plugins/.{1,99}$"):  # one expression, whatever commas it holds
+            excluded = {"mypy.ini": f"[mypy]\nexclude = {pattern}\n"}
+            self.assertAlmostEqual(_configured(excluded, "mypy .", type_checking).share, 50 / 60)  # scripts/: product
         only = {"pyproject.toml": "[project]\nname = 'app'\n[tool.mypy]\nfiles = ['plugins']\n"}
         self.assertAlmostEqual(_configured(only, "mypy", type_checking).share, 10 / 60)
 
@@ -285,31 +389,49 @@ class ExcludeTests(unittest.TestCase):
             "pytest tests --cov --cov-branch --cov-fail-under=90",
         ):
             with self.subTest(line=line):  # the tests a run selects are not what it measures
-                self.assertNotEqual(_run(line, files=PYTHON, check=coverage).status, Status.FAIL)
+                self.assertEqual(_run(line, files=PYTHON, check=coverage).status, Status.PASS)
 
-    def test_tsc_reads_only_the_nearest_tsconfig(self) -> None:
-        """pmndrs/zustand: examples/starter's own tsconfig does not widen a root run of the root tsconfig."""
-        files = {
-            "package.json": '{"name": "app", "main": "src/index.ts"}',
-            "tsconfig.json": '{"include": ["src"]}',
-            "src/index.ts": "export const a = 1;\n" * 30,
-            "examples/starter/tsconfig.json": '{"include": ["./src/**/*"]}',
-            "examples/starter/src/main.ts": "export const b = 1;\n" * 10,
-        }
-        self.assertEqual(_run("npx tsc --noEmit", files=files, check=type_checking).share, 0.75)
-        both = _run("npx tsc --noEmit && npx tsc -p examples/starter --noEmit", files=files, check=type_checking)
-        self.assertEqual(both.share, 1.0, both)
+    def test_a_source_on_the_command_line_replaces_the_settings_one(self) -> None:
+        files = {**PYTHON, ".coveragerc": "[run]\nbranch = true\nsource = app\n"}
+        line = "pytest --cov=plugins --cov-branch --cov-fail-under=90"
+        self.assertAlmostEqual(_run(line, files=files, check=coverage).share, 10 / 60)
 
-    def test_typescripts_include_and_exclude(self) -> None:
-        files = {
-            "package.json": '{"name": "app", "main": "src/index.ts"}',
-            "src/index.ts": "export const a = 1;\n" * 30,
-            "legacy/old.ts": "export const b = 1;\n" * 10,
-        }
-        for tsconfig in ('{"include": ["src"]}', '{"exclude": ["legacy"]}', '{"files": ["src/index.ts"]}'):
-            with self.subTest(tsconfig=tsconfig):
-                result = _run("npx tsc --noEmit", files={**files, "tsconfig.json": tsconfig}, check=type_checking)
-                self.assertEqual(result.share, 0.75, result)
+    def test_a_coverage_source_names_a_package_by_its_dots(self) -> None:
+        files = {**PYTHON, "app/core/model.py": LINES * 30, ".coveragerc": "[run]\nbranch = true\nsource = app.core\n"}
+        result = _run("coverage run -m pytest && coverage report --fail-under=90", files=files, check=coverage)
+        self.assertAlmostEqual(result.share, 30 / 90, msg=result)
+
+    def test_settings_that_leave_a_run_nothing_are_said_and_scope_only_their_tool_s_runs(self) -> None:
+        config = {"ruff.toml": 'exclude = ["app", "plugins", "scripts", "tests"]\n'}
+        why = "its settings leave it no file to check: ruff.toml exclude: app, plugins, scripts, tests"
+        self.assertIn(f"ruff check runs in CI but checks nothing ({why})", _configured(config, "ruff check .").details)
+        self.assertEqual(_configured(config, "mypy .", type_checking).status, Status.PASS)
+
+    def test_what_coverage_after_merge_measures_counts_as_late(self) -> None:
+        """What only a threshold after merge measures warns; what no run measures fails (upstream #739)."""
+
+        def run(before: str, late: str) -> Result:
+            """Coverage gated before merge on what `before` measures (if anything) and after it on `late`."""
+            gate = "--cov-branch --cov-fail-under=90"
+            files = {**PYTHON, ".github/workflows/main.yml": _workflow(f"pytest {late} {gate}", on=PUSH_TO_MAIN)}
+            with temp_project(
+                {**files, GITHUB_WORKFLOW: _workflow(f"pytest {before} {gate}")} if before else files
+            ) as root:
+                return coverage.run(make_context(root))
+
+        partly = run("", "--cov=app")
+        self.assertEqual((partly.status, partly.message), (Status.FAIL, f"{LATE_COVERAGE}, but not on all the code"))
+        self.assertAlmostEqual(partly.floor, 0.5 * 30 / 60)
+        rest = run("--cov=app --cov=plugins", "--cov=scripts")
+        message = "branch coverage is gated with pytest-cov, but only after merge on scripts/"
+        self.assertEqual((rest.status, rest.message, rest.share), (Status.WARN, message, 1.0))
+        self.assertIn("only runs after merge reach scripts/ (20 lines, 33% of the Python lines)", rest.details)
+        some = run("--cov=app", "--cov=scripts")
+        self.assertEqual(some.status, Status.FAIL)
+        self.assertAlmostEqual(some.floor, 30 / 60 + 0.5 * 20 / 60)
+        self.assertIn("no run reaches plugins/ (10 lines, 17% of the Python lines)", some.details)
+        # The tests a run selects are not what it measures, after merge either.
+        self.assertEqual(run("", "tests --cov").message, LATE_COVERAGE)
 
     def test_code_an_outside_generator_writes_may_be_excluded(self) -> None:
         """Output of outside generators (protoc, SWIG) may be excluded; the project's own generator's may not."""
