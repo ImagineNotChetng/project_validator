@@ -68,6 +68,7 @@ class RecognitionTests(unittest.TestCase):
         vendored = {f"third_party/library/{path}": text for path, text in JEKYLL.items()}
         cases: tuple[tuple[dict[str, str], set[str]], ...] = (
             ({"src/app.cpp": "", **vendored}, set()),
+            ({"third_party/library/mkdocs.yml": MKDOCS}, set()),
             ({**vendored, "docs/mkdocs.yml": MKDOCS}, {"MkDocs"}),
             ({"_config.yml": "theme: minima", "third_party/library/page.md": "---\ntitle: Page\n---"}, set()),
             ({"docs/third_party/library/README.md": "# Library"}, set()),
@@ -75,6 +76,11 @@ class RecognitionTests(unittest.TestCase):
         for files, expected in cases:
             with self.subTest(files=files), temp_project(files) as root:
                 self.assertEqual(make_context(root).structure.formats & PROSE, expected)
+
+    def test_a_site_in_docs_does_not_hide_plain_docs_in_a_sibling_directory(self) -> None:
+        files = {"docs/mkdocs.yml": MKDOCS, "doc/guide.md": "# Guide"}
+        with temp_project(files) as root:
+            self.assertEqual(make_context(root).structure.formats & PROSE, {"MkDocs", "Markdown documentation"})
 
     def test_a_jekyll_site_needs_a_page_besides_its_configuration(self) -> None:
         """A theme-only _config.yml with no page is no site (flutter_expandable_table).
