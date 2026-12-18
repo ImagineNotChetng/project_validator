@@ -40,8 +40,8 @@ apply. Dates and history are in the decision log at the end.
     analyze` without an upload. `semgrep ci` is a gate.
 - **PASS:** in effect on all of it and the bar met.
 - **SKIP:** not asked: no section on the language's ecosystem page, no named tool supports the dialect, or nothing
-  to judge (`dependency-updates` with nothing to update). A SKIP names what it saw when there is something worth
-  a look (docs-site code no test reaches: its files and lines).
+  to judge (`dependency-updates` with nothing to update, `dependency-audit` with no dependency declared). A SKIP
+  names what it saw when there is something worth a look (docs-site code no test reaches: its files and lines).
 - **UNKNOWN:** whether it is in effect depends on something not in the repository (an outside workflow may run
   nothing). Say what.
 
@@ -131,7 +131,9 @@ Bars that are not flags:
 - **`dependency-updates`:** FAIL: no updater, switched off (`open-pull-requests-limit: 0`, `"enabled": false`, an
   ignore matching all), or something that can be updated isn't (name it). WARN: no cooldown (Dependabot `cooldown`,
   Renovate `minimumReleaseAge`; any length). PASS: everything covered, with a cooldown.
-- **`data-wellformed`:** a file that doesn't parse, or that nothing in CI parses: FAIL. CI parsing all: PASS.
+- **`data-wellformed`:** a file that doesn't parse, or that nothing in CI parses: FAIL. CI parsing all: PASS. A
+  formatter's run (`prettier --check`, `biome check`) parses the files it reaches, by its settings and arguments,
+  as for code; where what it reaches is not known, the files nothing else parses are UNKNOWN (#749).
 - **`schema-validation`:** any file with a published schema not validated in CI: FAIL.
 
 ## 3. Product, auxiliary, test data
@@ -196,7 +198,8 @@ Bars that are not flags:
   compiler flags, ...) and content checks (strict mode, function limits, schemas) alike.
 - **Reach:** a tool-based check (formatting, analysis, type checking, warnings, coverage) whose tools miss any
   product code is FAIL, whether a whole unit or one folder, with no size threshold. Name each missed folder with its
-  lines and share. Example: rich's `mypy -p rich` misses `examples/`, `benchmarks/`, `tools/`.
+  lines and share: the highest folder no run reaches any of, and a missed file beside reached ones by itself
+  (#750). Example: rich's `mypy -p rich` misses `examples/`, `benchmarks/`, `tools/`.
   Code only an untargeted platform compiles (build tags, platform guards in build files) is missed unless a CI
   job builds or analyses it for that platform.
 - **Compiled in CI:** a product source file no CI build compiles fails `compiler-warnings` and
@@ -270,6 +273,9 @@ Bars that are not flags:
   for every change it could affect (#542).
 - A background command can fail CI only when its `$!` is recorded and later named by a `wait` whose status is
   checked (`if ! wait "$pid"`, `wait "$pid" ||`, or under `set -e`; go-github's per-module loops).
+- A job that builds nothing is no platform the project is built on (`platform-matrix`, `ci-build-types`): it only
+  uses actions that run none of the project, formats code, lints the CI configuration (#745), or handles files and
+  publishes what another job built (`find`, `cp`, `gh release`; `policy/inert_commands.toml`).
 
 ## 6. Outside the repository
 
@@ -292,8 +298,11 @@ behaviour can't be known, given commands as inputs):
   with the files it runs, a GitLab component or remote `include:`.
 - Never trusted by name or owner; GitHub's own actions are listed by name, with what their documentation says they run,
   like any other (`policy/inert_actions.toml`). CodeQL's `autobuild` runs nothing for interpreted languages and, for
-  compiled ones, the build system its documented order picks (a build script, autotools, CMake, make; `dotnet build`;
-  Gradle, Maven; `go build`): read as that command. None matching is unknown, in that language. A `github-script`
+  the compiled ones its job analyses (#747), the build system its documented order picks (a build script, autotools,
+  CMake, make; `dotnet build`; Gradle, Maven; `go build`): read as that command. None matching is unknown, in that
+  language (#754). CodeQL analyses the languages its `init` step names (`languages`;
+  `policy/codeql_languages.toml`), and those it detects when it names none; a name the files do not settle leaves
+  its other languages unknown, and what `autobuild` builds. A `github-script`
   call starting a literal program with literal arguments is that command (gating only if the call throws on failure);
   a computed one is unknown. `--fetch` fetches what
   CI names into a cache (pinned refs once; tags and branches again each `--fetch`); judging reads only the cache.
@@ -398,6 +407,12 @@ lost (#558). Switched off for product code, it is one like any other.
   the bar.
 - Otherwise the fixes are thrown away: a formatter is report-only (FAIL); a linter is WARN, failing only on what it
   can't fix (core without the rest).
+- A commit step lands a formatter's fixes on a pull request where it or the checkout's `ref:` names the branch, or the
+  action pushes to the pull request's branch by itself (`policy/fix_commits.toml`); a push to any branch runs the job on
+  the change's own branch. `autofix-ci/action` lands them through its app, whatever is checked out. Elsewhere the
+  checkout is of no branch and the push fails: the fix counts by that failure, and the result says it does not land.
+  Thrown away: a push that cannot work and cannot fail the job, a commit never pushed, a separate pull request. What the
+  files do not show (token permissions, branch protection, a fork) is not judged.
 
 ### Shell
 
@@ -414,8 +429,9 @@ lost (#558). Switched off for product code, it is one like any other.
 ### Sanitizers
 
 - Valgrind's memcheck before merge finds memory errors as ASan does. It is recognised as `valgrind`,
-  `ctest -T memcheck`, `meson test --wrapper valgrind`, or CTest's `MEMORYCHECK_COMMAND` found as valgrind in the
-  build, behind an option like a sanitizer flag.
+  `ctest -T memcheck` or a dashboard that runs that step (`ctest -D ExperimentalMemCheck`),
+  `meson test --wrapper valgrind`, or CTest's `MEMORYCHECK_COMMAND` found as valgrind in the build, behind an option
+  like a sanitizer flag.
 - A memory checker alone (ASan, Valgrind) or UBSan alone: WARN, naming what is missing ("found valgrind memcheck",
   UBSan missing). Both: PASS.
 - Fuzzers run under sanitizers before merge (CIFuzz, ClusterFuzzLite) are judged like any sanitizer run. Reach is
@@ -465,7 +481,9 @@ Judged like any other code (2026-12-14):
   command or an `&&` chain), else FAIL. A pipe without `pipefail` is left to `static-analysis` (hadolint's DL4006),
   which must fail on any finding; a project linting with another tool is not asked it.
 - Base images pinned as actions are: no tag or `:latest` FAIL, a version tag WARN, a digest PASS; and
-  `dependency-updates` asks Dependabot's or Renovate's `docker` ecosystem to cover each Dockerfile's directory.
+  `dependency-updates` asks Dependabot's or Renovate's `docker` ecosystem to cover each Dockerfile's directory. A
+  global `ARG`'s default fills the image in; a tag or name only a build argument gives (an `ARG` with no default)
+  is FAIL, written as it stands (#753).
 - `.dockerignore` is a property, as `vcs-ignore` is: missing, FAIL.
 - `tests-run`: core, CI builds the image before merge; rest, something uses it (container-structure-test, goss, or
   the project's build and tests inside it, `devcontainers/ci`). Built only, WARN.
@@ -489,6 +507,17 @@ Judged like any other code (2026-12-14):
   branch possible (lazygit's coverage branch).
 - A Make target with no rule that names a checked-in file (redis `make commands.def` via `.DEFAULT:`) is
   regeneration: no unknown. `.DEFAULT:` recipes are not interpreted. (For now.)
+- make's `$(eval …)` in a recipe gives the shell nothing to run. What it assigns is state of the running make and is
+  not followed: a later reference keeps the value the makefile gives outside recipes (#743).
+- A command a GitHub job runs where another repository is checked out runs outside the project, as `cd /tmp && …`
+  does: the workspace root after `actions/checkout` with a `repository:` named in full that is not the project's
+  and no `path:`, else its `path:` folder. A repository an expression names may be the project's (#742).
+- A GitHub job whose every `actions/checkout` names another repository has none of the project's sources: it is no
+  platform the project is built on. A job that checks nothing out may test what another job built (#746).
+- A `tsc` run reads one project file: the one `-p` or `-b` names, else the nearest `tsconfig.json`. Its `files`,
+  `include` and `exclude` alone decide what the run reaches, each inherited through local `extends` where the file
+  does not set it (an empty list sets it), a later base before an earlier one. A base's patterns are relative to the
+  base; those under `${configDir}`, to the project file read. Other project files in the folder are not read (#755).
 - A setting behind an environment guard (Ruby `if ENV["COVERAGE"]`) counts only where the command's environment meets
   it, read like the shell tests above, with the variables each CI provider documents in every job (`CI=true`);
   unsettled is UNKNOWN. Cargo's `[workspace.lints]` counts only in crates that set `lints.workspace = true` (#589).
@@ -647,3 +676,19 @@ None.
   name is read (#717).
 - 2026-12-17: A target listing only files that are not the project's own compiles none of the project; it was taken
   to compile every file below its directory, so a dependency built from source hid every warning flag (#726).
+- 2026-12-17: `unittests/` and `e2e/` are test directories: the corpus has them in 9 projects, tests each time.
+  `unittest/` and `gtest/` are not: they name the framework as often (its toolchain, a bundled copy) (#720).
+- 2026-12-17: `dependency-audit` is skipped for a language whose unit declares no dependency for a package manager
+  the validator knows, and what a manager installs (`vendor/`, the gems, `node_modules/`) is to be ignored only
+  where its manifest is. One script with no manifest failed the first and warned the second (#722).
+- 2026-12-17: A job that only handles files and publishes what another job built is no build platform; it was
+  counted as a C++ build with the runner's default compiler (#724).
+- 2026-12-17: decent_ci is a known CI: its files at the root (`.decent_ci.yaml`, `.decent_ci-<OS>.yaml`) are
+  recognised, not read, and it needs evidence that it runs, as every CI set up outside the repository does. The
+  plan adds no new CI service; the maintainer allowed this one, because projects in use build with it (#719).
+- 2026-12-17: A fix-and-commit job is judged by the fix-mode rule as written, with no new rule: the fix counts where
+  the files show it lands in the change, or where the commit step's push cannot work and so fails the job; the result
+  then says the fixes do not land. `DoozyX/clang-format-lint-action` with `inplace` rewrites the files and checks
+  nothing (#728).
+- 2026-12-17: CodeQL counts for the languages its `init` step names, not for every language it can read: seasocks
+  names `cpp, actions`, and its JavaScript and Python were said to be scanned (#733).

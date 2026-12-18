@@ -37,6 +37,17 @@ def unscoped(_path: str, _facts: Facts) -> Reached | None:
     return None
 
 
+@dataclass(frozen=True, slots=True)
+class Only:
+    """The only languages a run analyses, as the run names them (CodeQL's `languages`; upstream #733)."""
+
+    languages: frozenset[str]
+    # What names them.
+    why: str
+    # Whether the tool's other languages are unknown (a name the files do not settle), not left out.
+    unknown: bool = False
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Run:
     """What one run of a tool provides (aspect -> levels), and the settings files it read to decide."""
@@ -60,6 +71,11 @@ class Run:
     unsettled: str = ""
     # The build targets it runs on, when build settings run it (CMake's `CMAKE_CXX_CLANG_TIDY`); None: all.
     reached: Reached | None = None
+    # Why the fixes it makes do not land in the change, where a step of its job is there to commit them (see
+    # `project_validator.facts.formatting.changes_kept`).
+    unlanded: str = ""
+    # The only languages it analyses, where the run names them; None: all the tool reads.
+    only: Only | None = None
 
 
 type Claim = Callable[[Command, Facts], Run | None]
@@ -209,6 +225,8 @@ class ToolRun(Fact):
     stops: tuple[str, ...] = ()
     # See `Run.reached`.
     reached: Reached | None = None
+    # See `Run.unlanded`.
+    unlanded: str = ""
 
     def reaches(self, path: str) -> bool:
         """Whether the run reaches project file `path`, given the paths its command names and its settings."""
@@ -441,8 +459,12 @@ class Scoping:
     options: tuple[str, ...] = ()
     # The tool reads one settings file, the nearest at or above where it runs (tsc, mypy), not every nested one (ruff).
     single: bool = False
-    # Options naming the settings file or its folder instead (`tsc -p web`), relative to where it runs.
+    # Options naming the settings file or its folder instead (`pyright -p web`), relative to where it runs.
     config_options: tuple[str, ...] = ()
+    # The settings in effect for a run of a tool that picks its one settings file by its own rule (tsc: its project
+    # file's, with what that file inherits), each with the folder its patterns are relative to: no other setting is
+    # read for the run.
+    read: Callable[[Command, Facts], Iterable[tuple[str, Setting]]] | None = None
     # Command-line options whose values include paths, like `includes` (coverage.py's `--source`); a name ending in
     # `=` is read only in that form (`--cov=pkg`: a bare `--cov` may be followed by a test path).
     include_options: tuple[str, ...] = ()
@@ -461,56 +483,76 @@ type _Patterns = tuple[tuple[str, str, str], ...]
 
 
 @dataclass(frozen=True, slots=True)
+class _Set:
+    """What one setting excludes or includes, and the line that says so (`path key: patterns`)."""
+
+    base: str
+    excludes: bool
+    patterns: _Patterns
+    said: tuple[str, ...]
+
+
+def _set_by(scoping: Scoping, settings: Iterable[tuple[str, Setting]]) -> Iterator[_Set]:
+    """What each of `settings` excludes or includes, of those `scoping` reads; each comes with the folder its
+    patterns are relative to."""
+    for base, setting in settings:
+        if setting.key not in (*scoping.excludes, *scoping.includes):
+            continue
+        patterns = _patterns(setting.value, regex=scoping.how == REGEX)
+        found = tuple((base, _package(pattern) if scoping.packages else pattern, scoping.how) for pattern in patterns)
+        line = (Detail.at(f"{setting.path} {setting.key}: {', '.join(patterns)}", setting.origin),) if found else ()
+        yield _Set(base, setting.key in scoping.excludes, found, line)
+
+
+@dataclass(frozen=True, slots=True)
 class _Scope:
     """What a tool's settings exclude and include, and the settings that say so (`path key: patterns`)."""
 
     excluded: _Patterns = ()
     included: _Patterns = ()
     said: tuple[str, ...] = ()
-    # Patterns of tools that read one settings file (`Scoping.single`): only the nearest file's apply (see `at`).
-    single_excluded: _Patterns = ()
-    single_included: _Patterns = ()
+    # What the settings files of a tool that reads one of them set (`Scoping.single`): one folder's apply (see `at`).
+    single: tuple[_Set, ...] = ()
 
-    def at(self, directory: str) -> _Scope:
-        """The scope of a run in `directory`: every pattern, but of one-file tools only the nearest file's."""
-        bases = {base for base, _, _ in (*self.single_excluded, *self.single_included) if within(directory, base)}
-        if not bases:
-            return _Scope(self.excluded, self.included, self.said)
-        nearest = max(bases, key=lambda base: (base != ".", base.count("/"), len(base)))
+    def at(self, directory: str, read: tuple[_Set, ...] | None = None) -> _Scope:
+        """The scope of a run in `directory`: every pattern, but of one-file tools only `read`, the settings in effect
+        by the tool's own rule (`Scoping.read`), else those of the nearest folder's files."""
+        return self.with_(self._nearest(directory) if read is None else read)
+
+    def with_(self, read: Iterable[_Set]) -> _Scope:
+        read = tuple(read)
         return _Scope(
-            (*self.excluded, *(found for found in self.single_excluded if found[0] == nearest)),
-            (*self.included, *(found for found in self.single_included if found[0] == nearest)),
-            self.said,
+            (*self.excluded, *(pattern for found in read if found.excludes for pattern in found.patterns)),
+            (*self.included, *(pattern for found in read if not found.excludes for pattern in found.patterns)),
+            (*self.said, *(line for found in read for line in found.said)),
+            self.single,
         )
+
+    def _nearest(self, directory: str) -> tuple[_Set, ...]:
+        bases = {found.base for found in self.single if within(directory, found.base)}
+        nearest = max(bases, key=lambda base: len(PurePosixPath(base).parts), default=None)
+        return tuple(found for found in self.single if found.base == nearest)
 
 
 def _scoped(tool: str, facts: Facts) -> _Scope:
-    """What the settings of `tool` exclude and include (see `Scoping`)."""
-    lists: dict[tuple[bool, bool], list[tuple[str, str, str]]] = {
-        (s, e): [] for s in (False, True) for e in (False, True)
-    }
-    said: list[str] = []
+    """What the settings of `tool` exclude and include (see `Scoping`), but for those a run reads by the tool's own
+    rule (`_read_alone`)."""
+    found: dict[bool, list[_Set]] = {False: [], True: []}
     for scoping in known(Scoping):
-        if tool not in scoping.tools:
-            continue
-        for setting in facts.where(Setting, tool=scoping.settings):
-            base = str(PurePosixPath(setting.path).parent)
-            patterns = _patterns(setting.value, regex=scoping.how == REGEX)
-            found = [(base, _package(pattern) if scoping.packages else pattern, scoping.how) for pattern in patterns]
-            if setting.key in scoping.excludes:
-                lists[scoping.single, True] += found
-            elif setting.key in scoping.includes:
-                lists[scoping.single, False] += found
-            else:
-                continue
-            said += [Detail.at(f"{setting.path} {setting.key}: {', '.join(patterns)}", setting.origin)] if found else []
-    return _Scope(
-        tuple(lists[False, True]),
-        tuple(lists[False, False]),
-        tuple(said),
-        tuple(lists[True, True]),
-        tuple(lists[True, False]),
-    )
+        if tool in scoping.tools and scoping.read is None:
+            settings = facts.where(Setting, tool=scoping.settings)
+            found[scoping.single] += _set_by(
+                scoping, ((str(PurePosixPath(each.path).parent), each) for each in settings)
+            )
+    return _Scope(single=tuple(found[True])).with_(found[False])
+
+
+def _read_alone(tool: str, command: Command, facts: Facts) -> tuple[_Set, ...] | None:
+    """What the settings `command`'s run of `tool` reads by the tool's own rule set (`Scoping.read`), if it has one."""
+    for scoping in known(Scoping):
+        if tool in scoping.tools and scoping.read is not None:
+            return tuple(_set_by(scoping, scoping.read(command, facts)))
+    return None
 
 
 def _settings_directory(tool: str, command: Command) -> str:
@@ -636,6 +678,7 @@ def combined(*tools: Tool) -> Tool:
             inert=agreed("inert"),
             ungated=agreed("ungated"),
             unsettled=agreed("unsettled"),
+            unlanded=next((run.unlanded for run in runs if run.unlanded), ""),  # only a formatter's fixes land
         )
 
     return Tool(
@@ -1212,7 +1255,9 @@ def tool_runs(facts: Facts, tools: Iterable[Tool]) -> Iterator[ToolRun | InertRu
                     yield run
             elif run is not None and any(run.provides.values()):
                 why = inert or (nothing.reason if nothing and set(run.provides) <= nothing.aspects else "")
-                for found in _judged(tool, command, run, why, sources, scopes(tool.name)):
+                read = _read_alone(tool.name, command, facts)
+                scoped = scopes(tool.name).at(_settings_directory(tool.name, command), read)
+                for found in _judged(tool, command, run, why, sources, scoped):
                     yield _measured_by(found, command, measured)
 
 
@@ -1235,11 +1280,30 @@ def _measured_by(
 def _judged(
     tool: Tool, command: Command, run: Run, inert: str, sources: _Sources, scoped: _Scope
 ) -> tuple[ToolRun | InertRun | Unknown, ...]:
-    """`_judged_run`, with what it leaves unsettled (#589) unknown beside it."""
+    """`_judged_run` for the languages the run analyses, with its other languages and what it leaves unsettled
+    (#589) beside it."""
     from project_validator.facts.local import LOCAL
 
-    found = _judged_run(tool, command, run, inert, sources, scoped)
-    return (*found, _unsettled(tool, command, run.unsettled)) if run.unsettled and command.job != LOCAL else found
+    languages, rest = _analysed(tool, command, run)
+    named = replace(tool, languages=languages)
+    found = (*rest, *(_judged_run(named, command, run, inert, sources, scoped) if languages else ()))
+    if command.job == LOCAL:
+        # What local automation runs hides nothing, and what it checks nothing of is no run of CI's (upstream #751).
+        return tuple(one for one in found if not isinstance(one, InertRun))
+    return (*found, _unsettled(tool, command, run.unsettled)) if run.unsettled else found
+
+
+def _analysed(tool: Tool, command: Command, run: Run) -> tuple[frozenset[str], tuple[InertRun | Unknown, ...]]:
+    """The languages of `tool` that `run` says it analyses (see `Run.only`; all, when it names none), and what the
+    others are: left out (an inert run) or not known."""
+    if (only := run.only) is None or not (missed := tool.languages - only.languages):
+        return tool.languages, ()
+    rest: InertRun | Unknown = InertRun(
+        origin=command.origin, job=command.job, tool=tool.name, languages=missed, reason=only.why
+    )
+    if only.unknown:
+        rest = replace(_unsettled(tool, command, only.why), languages=missed)
+    return tool.languages - missed, (rest,)
 
 
 def _judged_run(
@@ -1260,7 +1324,7 @@ def _judged_run(
     options = _excluded_by_options(tool.name, command)
     # Paths its options include replace those its settings include, as a command line overrides a settings file.
     if options.included:
-        scoped = replace(scoped, included=options.included, single_included=())
+        scoped = replace(scoped, included=options.included)
     found = _tool_run(tool, command, run, sources, replace(scoped, excluded=(*scoped.excluded, *options.excluded)))
     selected = _selected_by(command)
     said = (*scoped.said, *options.said, *selected)
@@ -1289,8 +1353,6 @@ def _narrowed(found: ToolRun, missed: frozenset[str], said: Iterable[str]) -> tu
 def _tool_run(tool: Tool, command: Command, run: Run, sources: _Sources, scoped: _Scope) -> ToolRun:
     """The run of `tool` that `command` is: what it provides, where, and what it reaches there."""
     named = sources.named(command, tool.languages)
-    scoped = scoped.at(_settings_directory(tool.name, command))
-    excluded, included = scoped.excluded, scoped.included
     return ToolRun(
         origin=command.origin,
         job=command.job,
@@ -1304,17 +1366,18 @@ def _tool_run(tool: Tool, command: Command, run: Run, sources: _Sources, scoped:
         else _scope(command),
         read=run.read,
         via=command.via,
-        heuristic=run.heuristic or (command.directory or "").startswith("$"),
+        heuristic=run.heuristic or (command.directory is not None and command.directory.startswith("$")),
         advisory=_advisory(command, run),
         ungated=run.ungated,
         # What the run itself says it reaches (vitest's typecheck.include, all_critic_ok's lib/) beats its arguments.
         paths=run.paths or named.paths,
         stops=sources.stops(command),
         unread=named.unread,
-        excluded=(*excluded, *command.excluded, *((".", pattern, ANCHORED) for pattern in named.excluded)),
+        excluded=(*scoped.excluded, *command.excluded, *((".", pattern, ANCHORED) for pattern in named.excluded)),
         # Files its caller passes (a pre-commit hook's `files:`) override its own settings, as tools do.
-        included=command.included or included,
+        included=command.included or scoped.included,
         reached=run.reached,
+        unlanded=run.unlanded,
     )
 
 
@@ -1358,6 +1421,7 @@ __all__ = [
     "Definition",
     "InertRun",
     "Levels",
+    "Only",
     "Run",
     "Scope",
     "Scoping",

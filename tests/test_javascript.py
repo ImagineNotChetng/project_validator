@@ -23,8 +23,11 @@ from project_validator.checks.warnings_as_errors import warnings_as_errors
 from project_validator.core import Check, Result, Status
 from project_validator.ecosystems.javascript import JAVASCRIPT_ECOSYSTEM, JS_PACKAGE_MANAGER, NODE_MODULES
 from project_validator.facts import Command, Unknown
+from project_validator.facts.local import LOCAL
+from project_validator.facts.tools import ToolRun
 from tests.support import (
     GITHUB_WORKFLOW,
+    checked_with_steps,
     ci,
     github_job,
     make_context,
@@ -154,6 +157,8 @@ class JavaScriptTests(unittest.TestCase):
             ("Jest", _JEST_COVERAGE | ci("pnpm exec jest")),
             ("Jest", _package(main="index.js", jest={"collectCoverage": True}) | ci("npx jest")),
             ("Vitest", _VITEST_COVERAGE | _scripts(test="vitest run") | ci("npm test")),
+            # The option reaches the script as an argument (upstream #736).
+            ("Vitest", _scripts(unit="vitest run tests") | ci("npm run unit -- --coverage")),
             ("deno test", ci("deno test --coverage=cov")),
             ("node --test", ci("node --test --experimental-test-coverage")),
         )
@@ -197,6 +202,19 @@ class JavaScriptTests(unittest.TestCase):
         )
         script = {**_package(scripts={"c8": "echo nothing"}), **ci("yarn c8")}
         self.assertEqual(self._run(coverage, script).status, Status.FAIL)
+
+    def test_linter_running_in_another_unit_is_not_reported_as_idle(self) -> None:
+        files = {
+            "package.json": '{"name":"example"}',
+            "lib/app.js": "export const x = 1;",
+            "gen/package.json": '{"name":"gen"}',
+            "gen/make.js": "export const y = 1;",
+            "eslint.config.js": "export default [];",
+        }
+        result = checked_with_steps(compiler_warnings, files, "npx eslint lib")
+        self.assertIs(result.status, Status.FAIL)
+        self.assertIn("gen: eslint is found but reaches none of the JavaScript files in gen", result.details)
+        self.assertNotIn("gen: eslint is configured (eslint.config.js) but does not run", result.details)
 
     def test_one_linter_is_enough(self) -> None:
         # oxlint is one too (#248).
@@ -257,10 +275,11 @@ class JavaScriptTests(unittest.TestCase):
                 self.assertEqual(self._run(compiler_warnings, ci(command)), linted)
 
     def test_package_manager_audits_count_but_not_signature_checks(self) -> None:
+        declared = _package(dependencies={"left-pad": "1.3.0"})
         for command in ("npm audit --omit=dev", "pnpm audit", "yarn npm audit", "bun audit", "osv-scanner ."):
             with self.subTest(command=command):
-                self.assertEqual(self._run(dependency_audit, ci(command)).status, Status.PASS)
-        self.assertEqual(self._run(dependency_audit, ci("npm audit signatures")).status, Status.FAIL)
+                self.assertEqual(self._run(dependency_audit, {**declared, **ci(command)}).status, Status.PASS)
+        self.assertEqual(self._run(dependency_audit, {**declared, **ci("npm audit signatures")}).status, Status.FAIL)
 
 
 class FunctionLimitTests(unittest.TestCase):
@@ -473,13 +492,122 @@ class ScriptExpansionTests(unittest.TestCase):
             with self.subTest(step=step):
                 self.assertEqual(self._expanded(step), expected)
 
+    def test_a_tool_s_run_keeps_the_commands_that_led_to_it(self) -> None:
+        with temp_project({**PACKAGES, **github_job("ubuntu-latest", "npm run lint")}) as root:
+            facts = make_context(root).facts
+        [step] = (command.origin for command in facts.of(Command) if not command.via)
+        self.assertEqual({run.via for run in facts.of(ToolRun) if run.job != LOCAL}, {(step,)})
+
+    def test_a_script_s_commands_are_at_its_place_in_the_package_under_its_own_shell(self) -> None:
+        """A script runs with `sh -c` and no `-e`, whatever the step's shell: a command another follows cannot fail
+        it."""
+        scripts = {"prelint": "echo pre", "lint": "eslint . ; echo done"}
+        files = {"package.json": json.dumps({"scripts": scripts}), **github_job("ubuntu-latest", "npm run lint")}
+        with temp_project(files) as root:
+            facts = make_context(root).facts
+        ran = {
+            command.argv: (command.origin.path, command.origin.at, command.advisory)
+            for command in facts.of(Command)
+            if command.via
+        }
+        self.assertEqual(
+            ran,
+            {
+                ("echo", "pre"): ("package.json", ("scripts", "prelint"), ""),
+                ("eslint", "."): ("package.json", ("scripts", "lint"), "followed by other commands without set -e"),
+                ("echo", "done"): ("package.json", ("scripts", "lint"), ""),
+            },
+        )
+
+    def test_npm_stops_at_a_script_command_that_names_no_script(self) -> None:
+        """`npm test` with no `test` script ends with "Missing script": nothing runs, where yarn runs a binary."""
+        files = {"package.json": json.dumps({"scripts": {"lint": "eslint ."}})}
+        ran = {}
+        for step in ("npm test", "npm start", "npm run test", "yarn test"):
+            with temp_project({**files, **github_job("ubuntu-latest", step)}) as root:
+                facts = make_context(root).facts
+            ran[step] = [command.argv for command in facts.of(Command) if command.via]
+        self.assertEqual(ran, {"npm test": [], "npm start": [], "npm run test": [], "yarn test": [("test",)]})
+
+    def test_workspace_scripts_are_those_of_the_folder_the_command_runs_in(self) -> None:
+        files = {
+            "package.json": json.dumps({"workspaces": ["tools"]}),
+            "tools/package.json": json.dumps({"scripts": {"lint": "biome lint"}}),
+            "web/package.json": json.dumps({"workspaces": ["packages/*"]}),
+            "web/packages/a/package.json": json.dumps({"scripts": {"lint": "eslint ."}}),
+        }
+        with temp_project({**files, **github_job("ubuntu-latest", "cd web && npm run lint --workspaces")}) as root:
+            facts = make_context(root).facts
+        ran = [(command.argv, command.directory) for command in facts.of(Command) if command.via]
+        self.assertEqual(ran, [(("eslint", "."), "web/packages/a")])
+
+    def test_a_workspace_package_that_does_not_parse_does_not_hide_the_next(self) -> None:
+        files = {
+            "package.json": '{"workspaces": ["a", "b"]}',
+            "a/package.json": "{",
+            "b/package.json": json.dumps({"scripts": {"lint": "eslint ."}}),
+        }
+        with temp_project({**files, **github_job("ubuntu-latest", "npm run lint --workspaces")}) as root:
+            facts = make_context(root).facts
+        unknown = [(fact.subject, fact.origin.path) for fact in facts.of(Unknown) if fact.hides == "commands"]
+        self.assertEqual(unknown, [("the script lint", "a/package.json")])
+        self.assertEqual([command.argv for command in facts.of(Command) if command.via], [("eslint", ".")])
+
     def test_pnpm_and_bun_run_only_the_script(self) -> None:
         for step in ("pnpm test", "pnpm run test", "bun run test"):
             with self.subTest(step=step):
                 self.assertEqual(self._expanded(step), [("vitest", "run")])
 
+    def test_a_script_gets_the_arguments_its_package_manager_gives_it(self) -> None:
+        """npm passes the positional words and what follows `--`, and takes the options before it as its own; yarn,
+        pnpm and bun pass every word after the script's name (upstream #736)."""
+        given = {
+            "npm run lint -- --max-warnings 0": ("--max-warnings", "0"),
+            "npm run lint src": ("src",),
+            "npm run lint --silent": (),
+            "npm run lint --prefix . src -- -c x.js": ("src", "-c", "x.js"),
+            "npm --prefix . run lint -- --quiet": ("--quiet",),
+            "npm run lint -- 'a b' --": ("a b", "--"),
+            "yarn lint --fix": ("--fix",),
+            "yarn run lint --fix src": ("--fix", "src"),
+            "yarn --silent lint src": ("src",),
+            "pnpm run lint --quiet": ("--quiet",),
+            "pnpm lint -- --quiet": ("--", "--quiet"),
+            "bun run lint --quiet": ("--quiet",),
+        }
+        for step, arguments in given.items():
+            with self.subTest(step=step):
+                self.assertEqual(self._expanded(step), [("eslint", ".", *arguments)])
+
+    def test_pre_and_post_scripts_get_no_arguments(self) -> None:
+        expected = [("tsc", "--noEmit"), ("vitest", "run", "--coverage"), ("c8", "report")]
+        for step in ("npm test -- --coverage", "npm t -- --coverage", "yarn test --coverage"):
+            with self.subTest(step=step):
+                self.assertEqual(self._expanded(step), expected)
+
+    def test_the_arguments_end_the_scripts_text(self) -> None:
+        # So they reach the last command of a script that runs several.
+        files = {"package.json": json.dumps({"scripts": {"check": "tsc --noEmit && eslint ."}})}
+        with temp_project({**files, **github_job("ubuntu-latest", "npm run check -- --quiet")}) as root:
+            facts = make_context(root).facts
+        ran = [command.argv for command in facts.of(Command) if command.via]
+        self.assertEqual(ran, [("tsc", "--noEmit"), ("eslint", ".", "--quiet")])
+
+    def test_workspace_scripts_get_the_arguments_too(self) -> None:
+        files = {
+            "package.json": json.dumps({"workspaces": ["web"]}),
+            "web/package.json": json.dumps({"scripts": {"lint": "eslint ."}}),
+        }
+        with temp_project({**files, **github_job("ubuntu-latest", "npm run lint --workspaces -- --quiet")}) as root:
+            facts = make_context(root).facts
+        self.assertEqual([command.argv for command in facts.of(Command) if command.via], [("eslint", ".", "--quiet")])
+
     def test_a_package_manager_pointed_at_a_directory_reads_its_package(self) -> None:
         self.assertEqual(self._expanded("npm --prefix web run build", "pnpm -C web build"), [("vite", "build")] * 2)
+        # Its script runs there.
+        with temp_project({**PACKAGES, **github_job("ubuntu-latest", "npm --prefix web run build")}) as root:
+            facts = make_context(root).facts
+        self.assertEqual([command.directory for command in facts.of(Command) if command.via], ["web"])
 
     def test_deno_tasks(self) -> None:
         self.assertEqual(

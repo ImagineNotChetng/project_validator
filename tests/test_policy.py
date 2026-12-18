@@ -37,7 +37,7 @@ from project_validator.score import (
 )
 from project_validator.strength import BELOW, COVERED, DENSITY, JUSTIFIED_DENSITY, MOST_DENSITY, WEIGHTS
 from project_validator.test_idioms import listed
-from project_validator.tools import licenses
+from project_validator.tools import licenses, scanners
 from tests.support import temp_project
 
 _DOCS = Path(__file__).resolve().parents[1] / "docs" / "score.md"
@@ -290,6 +290,79 @@ class CommandLinesTableTests(unittest.TestCase):
             with self.subTest(program=entry["program"]):
                 self.assertEqual(sorted(entry), ["options", "program"])
                 self.assertTrue(all(option.startswith("-") for option in entry["options"]))
+
+
+class InertCommandsTableTests(unittest.TestCase):
+    PROGRAM_LISTS = ("programs_that_do_nothing", "programs_that_only_fail", "programs_that_build_nothing")
+
+    def test_each_program_list_is_sorted_and_without_repeats(self) -> None:
+        table = policy_tables.load("inert_commands")
+        for key in self.PROGRAM_LISTS:
+            with self.subTest(key=key):
+                self.assertTrue(table[key])
+                self.assertEqual(table[key], sorted(set(table[key])))
+
+    def test_a_program_is_in_one_list_and_is_no_build(self) -> None:
+        table = policy_tables.load("inert_commands")
+        listed = [program for key in self.PROGRAM_LISTS for program in table[key]]
+        self.assertEqual(len(listed), len(set(listed)))
+        self.assertFalse(set(listed) & {build[0] for build in table["builds"]})
+
+    def test_what_builds_nothing_is_what_some_tool_can_do(self) -> None:
+        listed = policy_tables.load("inert_commands")["capabilities_that_build_nothing"]
+        self.assertEqual(listed, sorted(set(listed)))
+        discover()
+        self.assertLessEqual(set(listed), {capability for tool in known_tools() for capability in tool.can})
+
+
+class FixCommitsTableTests(unittest.TestCase):
+    """Steps that commit a job's fixes (upstream #728): action names as `action_repository` gives them."""
+
+    def test_each_commit_action_names_its_branch_inputs_and_the_versions_that_pick_the_branch(self) -> None:
+        actions = policy_tables.load("fix_commits")["actions"]
+        self.assertEqual(list(actions), sorted(actions))
+        for name, entry in actions.items():
+            with self.subTest(action=name):
+                self.assertEqual(name, name.lower())
+                self.assertEqual(sorted(entry), ["branch_inputs", "picks_branch"])
+                self.assertTrue(entry["branch_inputs"])
+                self.assertEqual(entry["branch_inputs"], sorted(set(entry["branch_inputs"])))
+                picks = entry["picks_branch"]
+                self.assertLessEqual(set(picks), {"from", "before"})
+                self.assertLess(0, picks["from"])
+                self.assertLess(picks["from"], picks.get("before", picks["from"] + 1))
+
+    def test_an_action_is_in_one_list(self) -> None:
+        table = policy_tables.load("fix_commits")
+        lists = ("landing_actions", "push_actions", "separate_pull_requests")
+        listed = [*table["actions"], *(name for key in lists for name in table[key])]
+        self.assertEqual(len(listed), len(set(listed)))
+        self.assertEqual(listed, [name.lower() for name in listed])
+        for key in lists:
+            with self.subTest(key=key):
+                self.assertTrue(table[key])
+                self.assertEqual(table[key], sorted(set(table[key])))
+
+
+class CodeqlLanguagesTableTests(unittest.TestCase):
+    """CodeQL's names for the languages it analyses (upstream #733), as its action looks them up: lowercased."""
+
+    def test_each_name_gives_languages_codeql_reads(self) -> None:
+        table = policy_tables.load("codeql_languages")
+        names = table["names"]
+        self.assertEqual(table["init"], table["init"].lower())
+        self.assertEqual(list(names), sorted(names))
+        for name, languages in names.items():
+            with self.subTest(name=name):
+                self.assertEqual(name, name.lower())
+                self.assertEqual(languages, sorted(set(languages)))
+                self.assertLessEqual(set(languages), scanners.CODEQL_LANGUAGES)
+
+    def test_every_language_codeql_reads_has_a_name(self) -> None:
+        names = policy_tables.load("codeql_languages")["names"]
+        self.assertEqual({language for found in names.values() for language in found}, scanners.CODEQL_LANGUAGES)
+        # `actions` analyses workflow files, no language of a profile.
+        self.assertEqual(names["actions"], [])
 
 
 class RetiredCiTableTests(unittest.TestCase):
