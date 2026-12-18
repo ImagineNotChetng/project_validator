@@ -27,6 +27,7 @@ from project_validator.ecosystems.model import (
     Ecosystem,
     subcommands,
     toolchain_patterns,
+    version_input,
 )
 from project_validator.evidence import json_value
 from project_validator.facts import Command, Fact, Facts, Origin, Unknown, resolved
@@ -1150,11 +1151,11 @@ def _pnpm_runtime(inputs: Mapping[str, str]) -> str | None:
 
 
 RUNTIME_VERSIONS = (
-    re.compile(rf"\bnode-version\W+{_VERSION}|lts/[\w*-]+|latest|current|node)"),
+    version_input("node-version", rf"{_VERSION}|lts/[\w*-]+|latest|current|node)"),
     re.compile(r"\bnode:(\d+(?:\.\d+)*)"),
-    re.compile(rf"\bdeno-version\W+v?{_VERSION}|canary|lts|rc)"),
+    version_input("deno-version", rf"v?{_VERSION}|canary|lts|rc)"),
     re.compile(r"\bdenoland/deno:(?:\w+-)?(\d+(?:\.\d+)*)"),
-    re.compile(rf"\bbun-version\W+{_VERSION}|latest|canary)"),
+    version_input("bun-version", rf"{_VERSION}|latest|canary)"),
     re.compile(r"\boven/bun:(\d+(?:\.\d+)*)"),
 )
 

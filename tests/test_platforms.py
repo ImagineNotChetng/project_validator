@@ -88,6 +88,26 @@ class ToolchainDetectionTests(unittest.TestCase):
         self.assertEqual(detect_toolchains(*evidence("image: python:3.12-slim")), _toolchains("Python", "3.12"))
         self.assertEqual(detect_toolchains(*evidence("python3.13 -m pytest")), _toolchains("Python", "3.13"))
 
+    def test_version_inputs_need_a_setting_and_its_value_on_the_same_line(self) -> None:
+        for name, language, version in (
+            ("node-version", "JavaScript runtime", "22"),
+            ("bun-version", "JavaScript runtime", "canary"),
+            ("deno-version", "JavaScript runtime", "2.1"),
+            ("go-version", "Go", "1.23"),
+        ):
+            for text in (f'{name}: "{version}"', f'"{name}": "{version}"', f"{name}={version}", f"--{name} {version}"):
+                with self.subTest(text=text):
+                    self.assertEqual(detect_toolchains(*evidence(text)), _toolchains(language, version))
+            for text in (
+                f".{name} {version}",
+                f"ci/{name} {version}",
+                rf"ci\{name} {version}",
+                f"{name}:\n  {version}",
+                f'{name}"\n"$1"',
+            ):
+                with self.subTest(text=text):
+                    self.assertEqual(detect_toolchains(*evidence(text)), frozenset())
+
     def test_rust_toolchains(self) -> None:
         self.assertEqual(detect_toolchains(*evidence("uses: dtolnay/rust-toolchain@1.85")), _toolchains("Rust", "1.85"))
         self.assertEqual(
